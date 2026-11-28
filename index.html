@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Foulée</title>
+  <meta name="description" content="Tes boucles de course, tes sorties, tes stats.">
+  <meta name="theme-color" content="#F3F5F1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121713" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Foulée">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="title">Parcours</h1>
+    <button id="back" class="icon-btn" hidden aria-label="Retour">‹ Retour</button>
+  </header>
+
+  <main>
+    <!-- ============ PARCOURS ============ -->
+    <section id="view-parcours" class="view">
+      <div class="map-wrap">
+        <div id="plan-map" class="map"></div>
+        <button id="locate" class="map-btn" aria-label="Me localiser">◎</button>
+      </div>
+      <p class="hint">Touche la carte pour placer le départ.</p>
+
+      <div id="result" class="card" hidden>
+        <div id="alts" class="chips"></div>
+        <p id="result-info" class="result-info"></p>
+        <div class="actions">
+          <button id="run-this" class="btn primary grow">Courir</button>
+          <button id="keep-this" class="btn">Garder</button>
+          <button id="gpx-this" class="btn">GPX</button>
+        </div>
+      </div>
+
+      <form id="prefs" class="card" autocomplete="off">
+        <h2>Nouvelle boucle</h2>
+
+        <label class="lbl">Distance</label>
+        <div class="chips" id="dist-chips"></div>
+        <div class="km-input">
+          <input id="dist-custom" type="number" inputmode="decimal" min="1" max="60" step="0.5" placeholder="Autre">
+          <span>km</span>
+        </div>
+
+        <label class="lbl">Revêtement</label>
+        <div class="chips" id="surface-chips"></div>
+
+        <label class="lbl">Verdure <small>parcs, forêts, bords d'eau</small></label>
+        <div class="steps" id="green-steps"></div>
+
+        <label class="lbl">Calme <small>éviter les grands axes</small></label>
+        <div class="steps" id="quiet-steps"></div>
+
+        <label class="lbl">Dénivelé</label>
+        <div class="chips" id="hills-chips"></div>
+
+        <label class="lbl">Escaliers</label>
+        <div class="chips" id="steps-chips"></div>
+
+        <button id="generate" type="submit" class="btn primary block">Générer 3 boucles</button>
+        <p id="gen-error" class="error" hidden></p>
+      </form>
+
+      <div class="card" id="saved-card" hidden>
+        <h2>Mes parcours</h2>
+        <ul id="saved" class="list"></ul>
+      </div>
+    </section>
+
+    <!-- ============ COURIR ============ -->
+    <section id="view-courir" class="view" hidden>
+      <div class="map-wrap run-map-wrap">
+        <div id="run-map" class="map"></div>
+      </div>
+      <div class="run-panel">
+        <div id="recovered" class="notice" hidden>
+          Une sortie en cours a été retrouvée.
+          <div class="actions">
+            <button id="rec-resume" class="btn primary grow">Reprendre</button>
+            <button id="rec-save" class="btn">Enregistrer</button>
+            <button id="rec-drop" class="btn danger-text">Effacer</button>
+          </div>
+        </div>
+        <div id="planned-info" class="planned" hidden></div>
+        <div class="big"><span id="r-dist">0,00</span><small>km</small></div>
+        <div class="trio">
+          <div><b id="r-time">0:00</b><small>durée</small></div>
+          <div><b id="r-avg">–:––</b><small>allure moy.</small></div>
+          <div><b id="r-cur">–:––</b><small>allure actuelle</small></div>
+        </div>
+        <div id="gps-status" class="gps">GPS en attente</div>
+        <div class="actions" id="run-actions"></div>
+        <p class="hint center" id="run-hint">Garde l'écran allumé pendant la course : Safari met le GPS en pause quand l'iPhone est verrouillé.</p>
+      </div>
+    </section>
+
+    <!-- ============ HISTORIQUE ============ -->
+    <section id="view-historique" class="view" hidden>
+      <div class="card">
+        <h2>Cette semaine</h2>
+        <div class="trio">
+          <div><b id="w-km">0</b><small>km</small></div>
+          <div><b id="w-count">0</b><small>sorties</small></div>
+          <div><b id="w-time">0:00</b><small>temps</small></div>
+        </div>
+        <label class="lbl">8 dernières semaines</label>
+        <div id="weeks" class="weeks" role="img" aria-label="Kilomètres par semaine"></div>
+      </div>
+
+      <div class="card">
+        <h2>Bilan</h2>
+        <div class="trio">
+          <div><b id="m-km">0</b><small>km ce mois</small></div>
+          <div><b id="t-km">0</b><small>km au total</small></div>
+          <div><b id="t-count">0</b><small>sorties</small></div>
+        </div>
+        <ul id="records" class="records"></ul>
+      </div>
+
+      <label class="btn block file-btn">
+        Importer des GPX (montre, Strava…)
+        <input id="gpx-input" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" multiple hidden>
+      </label>
+
+      <div class="card">
+        <h2>Sorties</h2>
+        <ul id="activities" class="list"></ul>
+      </div>
+    </section>
+
+    <!-- ============ DÉTAIL ============ -->
+    <section id="view-sortie" class="view" hidden>
+      <p id="d-when" class="hint"></p>
+      <div class="map-wrap"><div id="detail-map" class="map"></div></div>
+      <div class="card quad">
+        <div><b id="d-km"></b><small>km</small></div>
+        <div><b id="d-time"></b><small>durée</small></div>
+        <div><b id="d-pace"></b><small>/km</small></div>
+        <div><b id="d-asc"></b><small>m D+</small></div>
+      </div>
+      <div class="card" id="splits-card">
+        <h2>Temps au kilomètre</h2>
+        <ul id="splits" class="splits"></ul>
+      </div>
+      <div class="stack">
+        <button id="d-redo" class="btn primary block">Refaire ce parcours</button>
+        <button id="d-gpx" class="btn block">Exporter en GPX</button>
+        <button id="d-del" class="btn block danger-text">Supprimer</button>
+      </div>
+    </section>
+
+    <!-- ============ RÉGLAGES ============ -->
+    <section id="view-reglages" class="view" hidden>
+      <div class="card">
+        <h2>Génération de boucles</h2>
+        <p>Les boucles sont calculées par OpenRouteService, un service gratuit basé sur OpenStreetMap (2 000 itinéraires par jour). Crée un compte, puis colle ta clé ici.</p>
+        <p><a href="https://openrouteservice.org/dev/#/signup" target="_blank" rel="noopener">Obtenir une clé gratuite →</a></p>
+        <input id="ors-key" type="password" placeholder="Ta clé API" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button id="save-key" class="btn primary block">Enregistrer et tester</button>
+        <p id="key-status" class="hint"></p>
+      </div>
+
+      <div class="card">
+        <h2>Installer sur l'iPhone</h2>
+        <p>Dans Safari : bouton <b>Partager</b> puis <b>Sur l'écran d'accueil</b>. Foulée s'ouvre alors en plein écran comme une appli, et Safari conserve tes données.</p>
+      </div>
+
+      <div class="card">
+        <h2>Tes données</h2>
+        <p>Tout est stocké sur ton téléphone, sans compte ni serveur. Fais une sauvegarde de temps en temps (Fichiers, iCloud Drive, mail…).</p>
+        <div class="actions">
+          <button id="backup" class="btn grow">Sauvegarder</button>
+          <label class="btn grow file-btn">Restaurer<input id="restore" type="file" accept=".json,application/json" hidden></label>
+        </div>
+        <p id="data-status" class="hint"></p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Navigation">
+    <a href="#parcours" data-tab="parcours"><span class="ti">⌖</span>Parcours</a>
+    <a href="#courir" data-tab="courir"><span class="ti">▶</span>Courir</a>
+    <a href="#historique" data-tab="historique"><span class="ti">▤</span>Historique</a>
+    <a href="#reglages" data-tab="reglages"><span class="ti">⚙</span>Réglages</a>
+  </nav>
+
+  <dialog id="dlg">
+    <form method="dialog">
+      <h3 id="dlg-title"></h3>
+      <p id="dlg-text"></p>
+      <div id="dlg-btns" class="dlg-btns"></div>
+    </form>
+  </dialog>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
