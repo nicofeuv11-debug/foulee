@@ -2,7 +2,7 @@ import * as store from './store.js';
 import { date, duration, km, pace, time } from './format.js';
 import { ascent, haversine, kmSplits, pathLength } from './geo.js';
 import { movingTime, parseGpx, toGpx } from './gpx.js';
-import { defaultPrefs, generateLoops } from './ors.js';
+import { defaultPrefs, generateLoops, orsPost } from './ors.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -227,7 +227,7 @@ $('prefs').addEventListener('submit', async (e) => {
     selected = 0;
     drawCandidates(true);
   } catch (ex) {
-    err.textContent = ex?.message === 'Failed to fetch' ? 'Pas de connexion au service de boucles.' : ex?.message || String(ex);
+    err.textContent = ex?.message || String(ex);
     err.hidden = false;
   } finally {
     btn.disabled = false;
@@ -803,14 +803,15 @@ $('save-key').onclick = async () => {
   }
   st.textContent = 'Vérification…';
   try {
-    const res = await fetch('https://api.openrouteservice.org/v2/directions/foot-walking/geojson', {
-      method: 'POST',
-      headers: { Authorization: k, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ coordinates: [[2.3522, 48.8566], [2.3532, 48.857]] }),
-    });
-    st.textContent = res.ok ? 'Clé valide ✓ Tu peux générer des boucles.' : `Clé refusée par le service (code ${res.status}).`;
-  } catch {
-    st.textContent = 'Clé enregistrée, mais impossible de la vérifier (pas de réseau ?).';
+    const res = await orsPost(k, 'foot-walking', { coordinates: [[2.3522, 48.8566], [2.3532, 48.857]] });
+    if (res.ok) st.textContent = 'Clé valide ✓ Tu peux générer des boucles.';
+    else {
+      const j = await res.json().catch(() => null);
+      const msg = j?.error?.message ?? j?.error ?? '';
+      st.textContent = `Clé refusée par le service (code ${res.status}${msg ? ' : ' + (typeof msg === 'string' ? msg : JSON.stringify(msg)) : ''}).`;
+    }
+  } catch (e) {
+    st.textContent = `Clé enregistrée, mais le service ne répond pas (${e?.cause?.message || e?.message || 'erreur inconnue'}). Vérifie ta connexion, puis réessaie.`;
   }
 };
 

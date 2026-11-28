@@ -7,7 +7,43 @@ export const defaultPrefs = {
     hills: 'peu importe',
     avoidSteps: false,
 };
-const URL = 'https://api.openrouteservice.org/v2/directions';
+// Le service a migré vers api.heigit.org ; l'ancienne adresse reste en secours.
+const BASES = [
+    'https://api.heigit.org/openrouteservice/v2/directions',
+    'https://api.openrouteservice.org/v2/directions',
+];
+let workingBase = null;
+/** POST vers le service de directions, en essayant chaque adresse jusqu'à obtenir une réponse. */
+export async function orsPost(apiKey, profile, body) {
+    const bases = workingBase ? [workingBase, ...BASES.filter((b) => b !== workingBase)] : BASES;
+    let lastErr;
+    for (const base of bases) {
+        try {
+            const res = await fetch(`${base}/${profile}/geojson`, {
+                method: 'POST',
+                headers: {
+                    Authorization: apiKey,
+                    'Content-Type': 'application/json',
+                    Accept: 'application/geo+json, application/json',
+                },
+                body: JSON.stringify(body),
+            });
+            // Une adresse qui ne connaît pas la route (404) ou refuse la clé de l'autre plateforme : on tente la suivante
+            if ((res.status === 404 || res.status === 401 || res.status === 403) && base !== bases[bases.length - 1]) {
+                lastErr = new Error(`HTTP ${res.status}`);
+                continue;
+            }
+            workingBase = base;
+            return res;
+        }
+        catch (e) {
+            lastErr = e;
+        }
+    }
+    const err = new Error('Le service de boucles ne répond pas (connexion bloquée ou indisponible).');
+    err.cause = lastErr;
+    throw err;
+}
 async function roundTrip(apiKey, start, lengthM, seed, prefs) {
     // « foot-hiking » privilégie sentiers et chemins ; « foot-walking » les rues et trottoirs.
     const profile = prefs.surface === 'chemins' ? 'foot-hiking' : 'foot-walking';
@@ -28,15 +64,7 @@ async function roundTrip(apiKey, start, lengthM, seed, prefs) {
             profile_params: { weightings },
         },
     };
-    const res = await fetch(`${URL}/${profile}/geojson`, {
-        method: 'POST',
-        headers: {
-            Authorization: apiKey,
-            'Content-Type': 'application/json',
-            Accept: 'application/geo+json, application/json',
-        },
-        body: JSON.stringify(body),
-    });
+    const res = await orsPost(apiKey, profile, body);
     const json = await res.json().catch(() => null);
     if (!res.ok) {
         const msg = json?.error?.message ?? json?.error ?? `HTTP ${res.status}`;
