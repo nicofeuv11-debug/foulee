@@ -1,7 +1,7 @@
 # Foulée (version web)
 
 Appli de course perso qui s'ouvre dans Safari et s'installe sur l'écran d'accueil de l'iPhone.
-Elle génère des boucles selon tes préférences de terrain, enregistre tes sorties au GPS et affiche
+Elle crée des itinéraires d'un point A à un point B, ou des boucles, à la distance voulue et selon tes préférences de terrain, enregistre tes sorties au GPS et affiche
 ton historique et tes stats. Tout reste sur le téléphone, sans compte ni abonnement.
 
 Elle est faite de fichiers statiques, sans étape de compilation : n'importe quel hébergeur gratuit en HTTPS
@@ -21,7 +21,8 @@ convient (GitHub Pages, Netlify, Cloudflare Pages). Le HTTPS est obligatoire pou
 ## Fichiers
 - `index.html`, `style.css` : interface
 - `js/app.js` : écrans et logique de course
-- `js/ors.js` : génération des boucles (OpenRouteService), recalage de la distance, tri selon les préférences
+- `js/ors.js` : itinéraires A→B (détour calculé pour atteindre la distance voulue) et boucles (OpenRouteService), tri selon les préférences
+- Recherche d'adresse : Nominatim (OpenStreetMap), sans clé
 - `js/geo.js`, `js/gpx.js`, `js/format.js` : calculs (distance, dénivelé, temps au km), GPX, formats
 - `js/store.js` : stockage local (IndexedDB)
 - `sw.js`, `manifest.webmanifest`, `icons/` : installation sur l'écran d'accueil et fonctionnement hors ligne

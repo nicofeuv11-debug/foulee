@@ -2,7 +2,7 @@ import * as store from './store.js';
 import { date, duration, km, pace, time } from './format.js';
 import { ascent, haversine, kmSplits, pathLength } from './geo.js';
 import { movingTime, parseGpx, toGpx } from './gpx.js';
-import { defaultPrefs, generateLoops, orsPost } from './ors.js';
+import { defaultPrefs, generateAtoB, generateLoops, orsPost } from './ors.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -93,24 +93,87 @@ function setPlanned(p) {
 // ================================================================= PARCOURS
 const planMap = makeMap('plan-map');
 let start = null;
+let end = null;
 let startMarker = null;
+let endMarker = null;
+let tapTarget = 'start'; // ce que place un toucher sur la carte : 'start' ou 'end'
 let candidates = [];
+let candKind = 'loop'; // 'loop' ou 'atob' : type des itinéraires affichés
 let selected = 0;
 let candLayers = [];
 let prefs = { ...defaultPrefs };
 
-function setStart(p, recenter) {
-  start = p;
-  if (!startMarker) {
-    startMarker = L.marker([p.lat, p.lon], { icon: pinIcon('start-pin'), draggable: true }).addTo(planMap);
-    startMarker.on('dragend', () => {
-      const c = startMarker.getLatLng();
-      start = { lat: c.lat, lon: c.lng };
-    });
-  } else startMarker.setLatLng([p.lat, p.lon]);
-  if (recenter) planMap.setView([p.lat, p.lon], 14);
+function marker(existing, p, cls, onMove) {
+  if (existing) return existing.setLatLng([p.lat, p.lon]);
+  const m = L.marker([p.lat, p.lon], { icon: pinIcon(cls), draggable: true }).addTo(planMap);
+  m.on('dragend', () => {
+    const c = m.getLatLng();
+    onMove({ lat: c.lat, lon: c.lng });
+  });
+  return m;
 }
-planMap.on('click', (e) => setStart({ lat: e.latlng.lat, lon: e.latlng.lng }));
+
+function setStart(p, recenter, label = 'Point sur la carte') {
+  start = p;
+  startMarker = marker(startMarker, p, 'start-pin', (q) => setStart(q, false));
+  $('from-q').value = label;
+  $('from-results').hidden = true;
+  if (recenter) planMap.setView([p.lat, p.lon], 14);
+  // Une fois le départ posé, le toucher suivant place l'arrivée
+  if (!prefs.loop && !end) setTapTarget('end');
+}
+
+function setEnd(p, recenter, label = 'Point sur la carte') {
+  end = p;
+  endMarker = marker(endMarker, p, 'end-pin', (q) => setEnd(q, false));
+  if (prefs.loop) endMarker.remove();
+  $('to-q').value = label;
+  $('to-clear').hidden = false;
+  $('to-results').hidden = true;
+  if (recenter) {
+    const pts = [[p.lat, p.lon]];
+    if (start) pts.push([start.lat, start.lon]);
+    pts.length > 1 ? planMap.fitBounds(pts, { padding: [40, 40], maxZoom: 15 }) : planMap.setView(pts[0], 14);
+  }
+}
+
+function clearEnd() {
+  end = null;
+  endMarker?.remove();
+  endMarker = null;
+  $('to-q').value = '';
+  $('to-clear').hidden = true;
+  setTapTarget('end');
+}
+$('to-clear').onclick = clearEnd;
+
+function setTapTarget(t) {
+  tapTarget = prefs.loop ? 'start' : t;
+  const opts = prefs.loop ? [['start', 'Départ']] : [['start', 'Départ'], ['end', 'Arrivée']];
+  $('tap-chips').replaceChildren(
+    ...opts.map(([v, label]) =>
+      el('button', { type: 'button', class: 'chip', 'aria-pressed': String(tapTarget === v), onclick: () => setTapTarget(v) }, label),
+    ),
+  );
+}
+
+planMap.on('click', (e) => {
+  const p = { lat: e.latlng.lat, lon: e.latlng.lng };
+  if (tapTarget === 'end' && !prefs.loop) setEnd(p, false);
+  else setStart(p, false);
+});
+
+function applyLoopMode() {
+  $('loop-toggle').checked = prefs.loop;
+  $('to-block').hidden = prefs.loop;
+  if (endMarker) prefs.loop ? endMarker.remove() : endMarker.addTo(planMap);
+  setTapTarget(prefs.loop || end || !start ? 'start' : 'end');
+}
+$('loop-toggle').addEventListener('change', (e) => {
+  prefs.loop = e.target.checked;
+  savePrefs();
+  applyLoopMode();
+});
 
 function locate(recenter = true) {
   return new Promise((resolve) => {
@@ -118,7 +181,7 @@ function locate(recenter = true) {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const p = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-        setStart(p, recenter);
+        setStart(p, recenter, 'Ma position');
         resolve(p);
       },
       () => resolve(null),
@@ -127,6 +190,58 @@ function locate(recenter = true) {
   });
 }
 $('locate').onclick = () => locate(true);
+$('from-me').onclick = () => locate(true);
+
+// --- Recherche d'adresse (Nominatim / OpenStreetMap, sans clé). Lancée sur « Rechercher », pas à chaque lettre.
+async function searchPlace(q) {
+  const b = planMap.getBounds();
+  const params = new URLSearchParams({
+    format: 'jsonv2',
+    q,
+    limit: '5',
+    'accept-language': 'fr',
+    viewbox: [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].join(','),
+  });
+  const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+function bindSearch(inputId, listId, onPick) {
+  const input = $(inputId);
+  const list = $(listId);
+  input.addEventListener('focus', () => input.select());
+  input.addEventListener('keydown', async (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // sinon le formulaire lancerait la création d'itinéraire
+    const q = input.value.trim();
+    if (q.length < 3) return;
+    list.hidden = false;
+    list.replaceChildren(el('li', { class: 'empty' }, 'Recherche…'));
+    try {
+      const results = await searchPlace(q);
+      list.replaceChildren(
+        ...(results.length
+          ? results.map((r) => {
+              const [main, ...rest] = r.display_name.split(', ');
+              return el('li', {}, el('button', {
+                type: 'button',
+                onclick: () => {
+                  list.hidden = true;
+                  input.blur();
+                  onPick({ lat: parseFloat(r.lat), lon: parseFloat(r.lon) }, main);
+                },
+              }, main, el('small', {}, rest.slice(0, 3).join(', '))));
+            })
+          : [el('li', { class: 'empty' }, 'Aucun résultat. Essaie avec la ville, ou touche la carte.')]),
+      );
+    } catch {
+      list.replaceChildren(el('li', { class: 'empty' }, 'Recherche impossible pour le moment. Touche la carte à la place.'));
+    }
+  });
+}
+bindSearch('from-q', 'from-results', (p, label) => setStart(p, true, label));
+bindSearch('to-q', 'to-results', (p, label) => setEnd(p, true, label));
 
 // --- Formulaire de préférences
 function chips(container, options, getValue, onPick) {
@@ -202,7 +317,7 @@ $('prefs').addEventListener('submit', async (e) => {
   err.hidden = true;
   const key = await store.getSetting('orsKey', '');
   if (!key) {
-    const r = await ask('Clé manquante', "Ajoute ta clé OpenRouteService (gratuite) dans Réglages pour générer des boucles.", [
+    const r = await ask('Clé manquante', "Ajoute ta clé OpenRouteService (gratuite) dans Réglages pour créer des itinéraires.", [
       { label: 'Aller aux réglages', value: 'go', cls: 'primary' },
       { label: 'Plus tard', value: 'no' },
     ]);
@@ -210,15 +325,33 @@ $('prefs').addEventListener('submit', async (e) => {
     return;
   }
   if (!start && !(await locate(true))) {
-    err.textContent = 'Position introuvable : touche la carte pour placer ton point de départ.';
+    err.textContent = 'Position introuvable : cherche une adresse de départ ou touche la carte.';
     err.hidden = false;
+    return;
+  }
+  if (!prefs.loop && !end) {
+    err.textContent = 'Choisis une arrivée : cherche une adresse, ou touche la carte avec « Arrivée » sélectionné. Pour revenir au départ, active « Boucle ».';
+    err.hidden = false;
+    setTapTarget('end');
     return;
   }
   const btn = $('generate');
   btn.disabled = true;
-  btn.textContent = 'Recherche de 3 boucles…';
+  btn.textContent = 'Calcul des itinéraires…';
   try {
-    candidates = await generateLoops(key, start, prefs, 3);
+    let note = null;
+    if (prefs.loop) {
+      candidates = await generateLoops(key, start, prefs, 3);
+      candKind = 'loop';
+    } else {
+      const r = await generateAtoB(key, start, end, prefs, 3);
+      candidates = r.routes;
+      candKind = 'atob';
+      if (r.tooLong)
+        note = `Le trajet le plus court entre ces deux points fait déjà ${km(r.direct.distance, 1)} km, plus que les ${String(prefs.distanceKm).replace('.', ',')} km voulus.`;
+    }
+    $('result-note').textContent = note ?? '';
+    $('result-note').hidden = !note;
     selected = 0;
     drawCandidates(true);
   } catch (ex) {
@@ -226,7 +359,7 @@ $('prefs').addEventListener('submit', async (e) => {
     err.hidden = false;
   } finally {
     btn.disabled = false;
-    btn.textContent = candidates.length ? 'Proposer d’autres boucles' : 'Générer 3 boucles';
+    btn.textContent = candidates.length ? 'Proposer d’autres itinéraires' : 'Créer l’itinéraire';
   }
 });
 
@@ -273,7 +406,7 @@ function drawCandidates(fit) {
   );
 }
 
-const loopName = (c) => `Boucle ${km(c.distance, 1)} km`;
+const loopName = (c) => `${candKind === 'loop' ? 'Boucle' : 'Itinéraire'} ${km(c.distance, 1)} km`;
 $('run-this').onclick = () => {
   const c = candidates[selected];
   setPlanned({ name: loopName(c), points: c.points, distance: c.distance, ascent: c.ascent });
@@ -299,6 +432,8 @@ async function renderSaved() {
           class: 'main',
           onclick: () => {
             candidates = [{ points: r.points, distance: r.distance, ascent: r.ascent }];
+            candKind = r.name.startsWith('Boucle') ? 'loop' : 'atob';
+            $('result-note').hidden = true;
             selected = 0;
             drawCandidates(true);
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -845,6 +980,7 @@ $('restore').addEventListener('change', async (e) => {
 (async function init() {
   prefs = { ...defaultPrefs, ...(await store.getSetting('prefs', {})) };
   buildPrefs();
+  applyLoopMode();
   $('ors-key').value = await store.getSetting('orsKey', '');
   store.persist();
   renderRunActions();

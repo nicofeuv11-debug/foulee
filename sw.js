@@ -1,5 +1,5 @@
 // Garde l'appli disponible hors ligne (les fonds de carte et les boucles demandent du réseau).
-const CACHE = 'foulee-v4';
+const CACHE = 'foulee-v5';
 const SHELL = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/geo.js', 'js/format.js', 'js/gpx.js', 'js/ors.js',
