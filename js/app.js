@@ -2,7 +2,7 @@ import * as store from './store.js';
 import { date, duration, km, pace, time } from './format.js';
 import { ascent, haversine, kmSplits, pathLength } from './geo.js';
 import { movingTime, parseGpx, toGpx } from './gpx.js';
-import { defaultPrefs, generateAtoB, generateLoops, orsPost } from './ors.js';
+import { defaultPrefs, generateAtoB, generateLoops, orsPost, profileFor, reachableZone } from './ors.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -121,6 +121,7 @@ function setStart(p, recenter, label = 'Point sur la carte') {
   if (recenter) planMap.setView([p.lat, p.lon], 14);
   // Une fois le départ posé, le toucher suivant place l'arrivée
   if (!prefs.loop && !end) setTapTarget('end');
+  scheduleZone();
 }
 
 function setEnd(p, recenter, label = 'Point sur la carte') {
@@ -130,10 +131,12 @@ function setEnd(p, recenter, label = 'Point sur la carte') {
   $('to-q').value = label;
   $('to-clear').hidden = false;
   $('to-results').hidden = true;
+  renderZoneLegend(!zoneRings);
   if (recenter) {
-    const pts = [[p.lat, p.lon]];
-    if (start) pts.push([start.lat, start.lon]);
-    pts.length > 1 ? planMap.fitBounds(pts, { padding: [40, 40], maxZoom: 15 }) : planMap.setView(pts[0], 14);
+    const bounds = L.latLngBounds([[p.lat, p.lon]]);
+    if (start) bounds.extend([start.lat, start.lon]);
+    if (zoneLayer) bounds.extend(zoneLayer.getBounds());
+    planMap.fitBounds(bounds, { padding: [24, 24], maxZoom: 15 });
   }
 }
 
@@ -144,6 +147,7 @@ function clearEnd() {
   $('to-q').value = '';
   $('to-clear').hidden = true;
   setTapTarget('end');
+  renderZoneLegend(!zoneRings);
 }
 $('to-clear').onclick = clearEnd;
 
@@ -191,6 +195,88 @@ function locate(recenter = true) {
 }
 $('locate').onclick = () => locate(true);
 $('from-me').onclick = () => locate(true);
+
+// --- Zone atteignable : jusqu'où on peut aller avec la distance choisie (par les rues et chemins)
+let zoneLayer = null;
+let zoneRings = null; // contours [[lat, lon]] de la zone, null si approximative
+let zoneSig = '';
+let zoneTimer = null;
+const zoneMeters = () => (prefs.distanceKm * 1000) / (prefs.loop ? 2 : 1);
+const fmtKm = (n) => String(n).replace('.', ',');
+
+function scheduleZone() {
+  clearTimeout(zoneTimer);
+  zoneTimer = setTimeout(updateZone, 500);
+}
+
+function insideRings(p, rings) {
+  // Test « point dans polygone » (lancer de rayon) sur chaque contour
+  return rings.some((ring) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [yi, xi] = ring[i];
+      const [yj, xj] = ring[j];
+      if (yi > p.lat !== yj > p.lat && p.lon < ((xj - xi) * (p.lat - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  });
+}
+
+function renderZoneLegend(approx) {
+  const box = $('zone-legend');
+  if (!zoneLayer) {
+    box.hidden = true;
+    return;
+  }
+  const d = fmtKm(prefs.distanceKm);
+  const text = prefs.loop
+    ? `Zone verte : jusqu'où aller avant de faire demi-tour, pour une boucle de ${d} km.`
+    : `Zone verte : jusqu'où tu peux aller en ${d} km de course.`;
+  const parts = [text + (approx ? ' (estimation)' : '')];
+  if (!prefs.loop && end) {
+    const out = zoneRings ? !insideRings(end, zoneRings) : haversine(start, end) > zoneMeters() / 1.3;
+    if (out) parts.push(' ', el('span', { class: 'warn' }, `Ton arrivée est hors de la zone : l'itinéraire fera plus de ${d} km.`));
+  }
+  box.replaceChildren(el('span', {}, ...parts));
+  box.hidden = false;
+}
+
+async function updateZone() {
+  if (!start) return;
+  const meters = zoneMeters();
+  const sig = [start.lat.toFixed(4), start.lon.toFixed(4), meters, profileFor(prefs)].join('|');
+  if (sig === zoneSig) return renderZoneLegend(!zoneRings);
+  zoneSig = sig;
+  const key = await store.getSetting('orsKey', '');
+  let rings = null;
+  if (key) {
+    try {
+      rings = await reachableZone(key, start, meters, prefs);
+    } catch (e) {
+      console.warn('Zone atteignable', e);
+    }
+  }
+  if (sig !== zoneSig) return; // le départ ou la distance ont changé entre-temps
+  zoneLayer?.remove();
+  const style = { color: css('--trail'), weight: 2, dashArray: '6 6', fillColor: css('--trail'), fillOpacity: 0.1, interactive: false };
+  if (rings?.length) {
+    zoneRings = rings;
+    zoneLayer = L.polygon(rings, style).addTo(planMap);
+  } else {
+    // Sans clé ou sans réponse : cercle estimé (les chemins font en moyenne 30 % de plus qu'à vol d'oiseau)
+    zoneRings = null;
+    zoneSig = ''; // on retentera au prochain changement
+    zoneLayer = L.circle([start.lat, start.lon], { ...style, radius: meters / 1.3 }).addTo(planMap);
+  }
+  zoneLayer.bringToBack();
+  // Recadrage sur la zone (et l'arrivée) pour en voir les limites, sauf si un itinéraire est affiché
+  if (!candLayers.length) {
+    const bounds = zoneLayer.getBounds();
+    if (end && !prefs.loop) bounds.extend([end.lat, end.lon]);
+    planMap.fitBounds(bounds, { padding: [12, 12] });
+  }
+  renderZoneLegend(!rings?.length);
+}
 
 // --- Recherche d'adresse (Nominatim / OpenStreetMap, sans clé). Lancée sur « Rechercher », pas à chaque lettre.
 async function searchPlace(q) {
@@ -284,7 +370,10 @@ function steps(container, key) {
   draw();
   return draw;
 }
-const savePrefs = () => store.setSetting('prefs', prefs).catch(() => {});
+const savePrefs = () => {
+  store.setSetting('prefs', prefs).catch(() => {});
+  scheduleZone();
+};
 const redraws = [];
 function buildPrefs() {
   redraws.length = 0;
@@ -926,6 +1015,8 @@ const shareGpx = (name, pts) => shareFile(`${safeName(name)}.gpx`, toGpx(name, p
 $('save-key').onclick = async () => {
   const k = $('ors-key').value.trim();
   await store.setSetting('orsKey', k);
+  zoneSig = '';
+  scheduleZone();
   const st = $('key-status');
   if (!k) {
     st.textContent = 'Clé effacée.';

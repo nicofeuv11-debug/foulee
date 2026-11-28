@@ -216,3 +216,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .suggest button small { display: block; color: var(--muted); font-size: 12px; }
 .suggest .empty { padding: 10px 12px; }
 .note { margin: 8px 0 0; }
+
+/* Zone atteignable */
+.zone-legend { margin: -6px 2px 0; font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: flex-start; }
+.zone-legend::before { content: ""; flex: none; width: 14px; height: 14px; margin-top: 2px; border-radius: 4px; border: 2px dashed var(--trail); background: color-mix(in srgb, var(--trail) 15%, transparent); }
+.zone-legend .warn { color: var(--danger); font-weight: 600; }

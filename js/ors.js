@@ -10,17 +10,18 @@ export const defaultPrefs = {
 };
 // Le service a migré vers api.heigit.org ; l'ancienne adresse reste en secours.
 const BASES = [
-    'https://api.heigit.org/openrouteservice/v2/directions',
-    'https://api.openrouteservice.org/v2/directions',
+    'https://api.heigit.org/openrouteservice/v2',
+    'https://api.openrouteservice.org/v2',
 ];
 let workingBase = null;
 /** POST vers le service de directions, en essayant chaque adresse jusqu'à obtenir une réponse. */
-export async function orsPost(apiKey, profile, body) {
+export async function orsPost(apiKey, profile, body, service = 'directions') {
     const bases = workingBase ? [workingBase, ...BASES.filter((b) => b !== workingBase)] : BASES;
     let lastErr;
     for (const base of bases) {
         try {
-            const res = await fetch(`${base}/${profile}/geojson`, {
+            const path = service === 'directions' ? `directions/${profile}/geojson` : `${service}/${profile}`;
+            const res = await fetch(`${base}/${path}`, {
                 method: 'POST',
                 headers: {
                     Authorization: apiKey,
@@ -45,10 +46,30 @@ export async function orsPost(apiKey, profile, body) {
     err.cause = lastErr;
     throw err;
 }
+export const profileFor = (prefs) => (prefs.surface === 'chemins' ? 'foot-hiking' : 'foot-walking');
+
+/**
+ * Zone atteignable à pied depuis `start` en `meters` mètres par les rues et chemins (isochrone).
+ * Renvoie la liste des contours [[lat, lon], ...].
+ */
+export async function reachableZone(apiKey, start, meters, prefs) {
+    const res = await orsPost(apiKey, profileFor(prefs), {
+        locations: [[start.lon, start.lat]],
+        range: [Math.round(meters)],
+        range_type: 'distance',
+        smoothing: 25,
+    }, 'isochrones');
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.error?.message ?? `HTTP ${res.status}`);
+    const g = json?.features?.[0]?.geometry;
+    const rings = g?.type === 'MultiPolygon' ? g.coordinates.map((poly) => poly[0]) : g?.coordinates ? [g.coordinates[0]] : [];
+    return rings.map((ring) => ring.map(([lon, lat]) => [lat, lon]));
+}
+
 /** Appel au service : un itinéraire passant par `points` (et options supplémentaires, ex. round_trip). */
 async function route(apiKey, points, prefs, extraOptions = {}) {
     // « foot-hiking » privilégie sentiers et chemins ; « foot-walking » les rues et trottoirs.
-    const profile = prefs.surface === 'chemins' ? 'foot-hiking' : 'foot-walking';
+    const profile = profileFor(prefs);
     const weightings = {
         green: prefs.surface === 'ville' ? Math.min(prefs.green, 0.4) : prefs.green,
         quiet: prefs.quiet,
