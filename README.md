@@ -25,4 +25,4 @@ convient (GitHub Pages, Netlify, Cloudflare Pages). Le HTTPS est obligatoire pou
 - `js/geo.js`, `js/gpx.js`, `js/format.js` : calculs (distance, dénivelé, temps au km), GPX, formats
 - `js/store.js` : stockage local (IndexedDB)
 - `sw.js`, `manifest.webmanifest`, `icons/` : installation sur l'écran d'accueil et fonctionnement hors ligne
-- `vendor/leaflet/` : bibliothèque de carte (Leaflet 1.9.4). Fond de carte © OpenStreetMap © CARTO.
+- `vendor/leaflet/` : bibliothèque de carte (Leaflet 1.9.4). Fond de carte © OpenStreetMap.

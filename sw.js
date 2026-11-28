@@ -1,5 +1,5 @@
 // Garde l'appli disponible hors ligne (les fonds de carte et les boucles demandent du réseau).
-const CACHE = 'foulee-v3';
+const CACHE = 'foulee-v4';
 const SHELL = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/geo.js', 'js/format.js', 'js/gpx.js', 'js/ors.js',
@@ -29,7 +29,7 @@ self.addEventListener('fetch', (e) => {
         })
         .catch(() => caches.match(e.request, { ignoreSearch: true })),
     );
-  } else if (url.hostname.endsWith('basemaps.cartocdn.com') || url.hostname === 'tile.openstreetmap.org' || url.hostname.endsWith('gstatic.com') || url.hostname === 'fonts.googleapis.com') {
+  } else if (url.hostname === 'tile.openstreetmap.org' || url.hostname.endsWith('gstatic.com') || url.hostname === 'fonts.googleapis.com') {
     // Tuiles et polices : cache d'abord
     e.respondWith(
       caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {

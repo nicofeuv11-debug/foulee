@@ -185,3 +185,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .leaflet-container .leaflet-control-attribution { background: color-mix(in srgb, var(--card) 80%, transparent); color: var(--muted); }
 .leaflet-container .leaflet-control-attribution a { color: var(--muted); font-weight: 400; }
+/* Fond de carte assombri en mode sombre (OpenStreetMap n'a pas de style sombre gratuit) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6); }
+}
+:root[data-theme="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6); }

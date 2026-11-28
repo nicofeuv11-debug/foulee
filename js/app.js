@@ -38,42 +38,19 @@ function ask(title, text, buttons) {
 const info = (title, text) => ask(title, text, [{ label: 'OK', value: 'ok', cls: 'primary' }]);
 
 // ---------------------------------------------------------------- Cartes
-const dark = matchMedia('(prefers-color-scheme: dark)');
-// Fond de carte CARTO ; si ses tuiles n'arrivent pas (réseau filtré, bloqueur), repli sur OpenStreetMap.
-let tileSource = 'carto';
-function tileUrl() {
-  if (tileSource === 'osm') return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-  const style = dark.matches ? 'dark_all' : 'rastertiles/voyager';
-  return `https://{s}.basemaps.cartocdn.com/${style}/{z}/{x}/{y}{r}.png`;
-}
+// Fond de carte OpenStreetMap (gratuit, sans clé). En mode sombre, il est assombri en CSS.
+const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const maps = [];
-let tileErrors = 0;
-let tileLoads = 0;
-function onTileError() {
-  tileErrors++;
-  if (tileSource === 'carto' && tileErrors >= 4 && tileLoads === 0) {
-    tileSource = 'osm';
-    maps.forEach(({ m, layer }) => {
-      m.attributionControl.removeAttribution('© OpenStreetMap © CARTO').addAttribution('© OpenStreetMap');
-      layer.options.subdomains = [];
-      layer.setUrl(tileUrl());
-    });
-  }
-}
 function makeMap(id) {
   const m = L.map(id, { zoomControl: false, attributionControl: true }).setView([48.8566, 2.3522], 13);
   m.attributionControl.setPrefix(false);
-  const layer = L.tileLayer(tileUrl(), {
+  const layer = L.tileLayer(TILE_URL, {
     maxZoom: 19,
-    subdomains: tileSource === 'carto' ? 'abcd' : [],
-    attribution: tileSource === 'carto' ? '© OpenStreetMap © CARTO' : '© OpenStreetMap',
+    attribution: '© OpenStreetMap',
   }).addTo(m);
-  layer.on('tileerror', onTileError);
-  layer.on('tileload', () => tileLoads++);
   maps.push({ m, layer });
   return m;
 }
-dark.addEventListener('change', () => maps.forEach(({ layer }) => layer.setUrl(tileUrl())));
 const ll = (pts) => pts.map((p) => [p.lat, p.lon]);
 const pinIcon = (cls) => L.divIcon({ className: '', html: `<div class="${cls}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
 
